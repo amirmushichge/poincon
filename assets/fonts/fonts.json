@@ -1,0 +1,29 @@
+{
+  "note": "Curated wordmark typefaces, grouped by character. All from Google Fonts under the SIL Open Font License (see FONTS.md). tracking is the letter spacing used for the name in capitals.",
+  "categories": [
+    { "id": "flared", "label": "Flared", "hint": "Carved, classical, quietly lux", "fonts": [
+      { "file": "Marcellus.woff2", "name": "Marcellus", "weight": 400, "tracking": 0.2 },
+      { "file": "TenorSans.woff2", "name": "Tenor Sans", "weight": 400, "tracking": 0.24 },
+      { "file": "Forum.woff2", "name": "Forum", "weight": 400, "tracking": 0.2 }
+    ] },
+    { "id": "didone", "label": "Didone", "hint": "High contrast, fashion, couture", "fonts": [
+      { "file": "BodoniModa-Medium.woff2", "name": "Bodoni Moda", "weight": 500, "tracking": 0.16 },
+      { "file": "PlayfairDisplay.woff2", "name": "Playfair Display", "weight": 400, "tracking": 0.16 },
+      { "file": "Italiana.woff2", "name": "Italiana", "weight": 400, "tracking": 0.2 }
+    ] },
+    { "id": "classical", "label": "Classical", "hint": "Book, heritage, spirits", "fonts": [
+      { "file": "CormorantGaramond-Medium.woff2", "name": "Cormorant Garamond", "weight": 500, "tracking": 0.18 },
+      { "file": "Cinzel.woff2", "name": "Cinzel", "weight": 400, "tracking": 0.16 },
+      { "file": "EBGaramond.woff2", "name": "EB Garamond", "weight": 400, "tracking": 0.18 }
+    ] },
+    { "id": "geometric", "label": "Geometric", "hint": "Modern, architectural, clean", "fonts": [
+      { "file": "InterTight.ttf", "name": "Inter Tight", "weight": 500, "tracking": 0.32 },
+      { "file": "Jost.woff2", "name": "Jost", "weight": 400, "tracking": 0.3 },
+      { "file": "JosefinSans.woff2", "name": "Josefin Sans", "weight": 400, "tracking": 0.28 }
+    ] },
+    { "id": "deco", "label": "Deco", "hint": "Hotel, jazz age, ornament", "fonts": [
+      { "file": "PoiretOne.woff2", "name": "Poiret One", "weight": 400, "tracking": 0.22 },
+      { "file": "Federo.woff2", "name": "Federo", "weight": 400, "tracking": 0.2 }
+    ] }
+  ]
+}

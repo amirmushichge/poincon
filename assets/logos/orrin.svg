@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <!-- Demo mark for a fictional brand ("eclipse"). Replace with your own SVG. -->
+  <defs>
+    <mask id="cut">
+      <rect width="200" height="200" fill="#fff"/>
+      <circle cx="121" cy="91" r="74" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="100" cy="100" r="92" fill="#000" mask="url(#cut)"/>
+  <circle cx="127" cy="86" r="17" fill="#000"/>
+</svg>

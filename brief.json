@@ -1,0 +1,32 @@
+{
+  "logo": "assets/logos/orrin.svg",
+  "wordmark": "Orrin",
+  "uppercase": true,
+  "tracking": 0.32,
+  "font_weight": 500,
+  "layout": "stack",
+  "subline": "Atelier",
+  "logo_width": 0.56,
+  "sequence": [
+    {
+      "plate": "oxblood-suede",
+      "finish": "foil",
+      "foil_color": "champagne"
+    },
+    {
+      "plate": "bone-paper",
+      "finish": "blind"
+    },
+    {
+      "plate": "black-paper",
+      "finish": "foil",
+      "foil_color": "black"
+    },
+    {
+      "plate": "titanium-brushed",
+      "finish": "blind"
+    }
+  ],
+  "duration": 4.6,
+  "format": "9:16"
+}

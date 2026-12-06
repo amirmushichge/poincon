@@ -1,0 +1,36 @@
+{
+  "oxblood-suede": {
+    "file": "plates/oxblood-suede.webp",
+    "material": "soft",
+    "backdrop": "#2a0c11",
+    "tint_plate": [
+      0.6,
+      0.66,
+      0.78
+    ],
+    "note": "deep oxblood suede, fine nap with hand-swept strokes"
+  },
+  "bone-paper": {
+    "file": "plates/bone-paper.webp",
+    "material": "paper",
+    "backdrop": "#5d5852",
+    "note": "heavy cotton paper, neutral bone white"
+  },
+  "black-paper": {
+    "file": "plates/black-paper.webp",
+    "material": "card",
+    "backdrop": "#29292c",
+    "note": "matte black cotton card"
+  },
+  "titanium-brushed": {
+    "procedural": "brushed",
+    "material": "metal",
+    "tint": [
+      0.62,
+      0.63,
+      0.66
+    ],
+    "backdrop": "#17181a",
+    "note": "procedural brushed titanium"
+  }
+}
