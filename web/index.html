@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Poinçon</title>
-<meta name="description" content="Your mark, pressed into paper, suede and metal, and filmed under real light. In your browser; your logo is never uploaded.">
+<meta name="description" content="Your logo pressed into paper, suede or metal, as a video. Runs in your browser; your logo is never uploaded.">
 <meta name="theme-color" content="#221d1c">
 <style>
   @font-face { font-family: 'Marcellus'; src: url('../assets/fonts/Marcellus.woff2') format('woff2'); font-weight: 400; font-display: swap; }
@@ -55,7 +55,7 @@
   body.light-ground .ground-mark span { text-shadow: -1px -1px 1px rgba(0, 0, 0, .12), 1px 1px 1px rgba(255, 255, 255, .4); }
 
   /* ---------- header ---------- */
-  .top { position: relative; z-index: 2; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; max-width: 1320px; margin: 0 auto; padding: 26px 36px 0; }
+  .top { position: relative; z-index: 2; display: flex; justify-content: center; max-width: 1320px; margin: 0 auto; padding: 26px 36px 0; }
   .caps { font: 500 10.5px/1.4 var(--sans); letter-spacing: .22em; text-transform: uppercase; }
   .top .left { color: var(--ink-3); }
   .wordmark { font: 400 19px/1 var(--serif); letter-spacing: .34em; text-transform: uppercase; margin-right: -.34em; }
@@ -64,18 +64,21 @@
 
   /* ---------- layout ---------- */
   .wrap { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 34px 36px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 72px; align-items: start; }
-  @media (max-width: 980px) { .wrap { grid-template-columns: 1fr; gap: 36px; padding: 22px 18px 40px; } .top { padding: 20px 18px 0; } .top .left { display: none; } .top { grid-template-columns: auto 1fr; } .top .right { justify-self: end; } }
+  @media (max-width: 980px) { .wrap { grid-template-columns: 1fr; gap: 36px; padding: 22px 18px 40px; } .top { padding: 20px 18px 0; } }
 
   /* ---------- the proof: a frame with crop marks, no box ---------- */
   .stage-col { position: sticky; top: 28px; }
   @media (max-width: 980px) { .stage-col { position: static; } }
   .stage { position: relative; height: min(80vh, 860px); min-height: 520px; display: flex; align-items: center; justify-content: center; padding: 22px; }
   @media (max-width: 980px) { .stage { height: 66vh; min-height: 420px; padding: 16px; } }
-  .crop { position: relative; height: 100%; max-width: 100%; display: flex; align-items: center; justify-content: center; }
-  .frame { position: relative; height: 100%; max-width: 100%; aspect-ratio: 9 / 16; overflow: hidden; background: rgba(0, 0, 0, .25); box-shadow: 0 40px 80px -50px rgba(0, 0, 0, .7); }
-  .frame[data-format="4:5"] { aspect-ratio: 4 / 5; height: auto; width: min(100%, calc((min(80vh, 860px) - 44px) * 0.8)); }
-  .frame[data-format="1:1"] { aspect-ratio: 1 / 1; height: auto; width: min(100%, calc(min(80vh, 860px) - 44px)); }
-  @media (max-width: 980px) { .frame[data-format="4:5"] { width: min(100%, calc((66vh - 32px) * 0.8)); } .frame[data-format="1:1"] { width: min(100%, calc(66vh - 32px)); } }
+  /* the proof is sized from the stage (container units), so every format has a real width, whatever wraps it */
+  .stage { container-type: size; --pad: 44px; }
+  @media (max-width: 980px) { .stage { --pad: 32px; } }
+  .crop { position: relative; display: flex; align-items: center; justify-content: center; }
+  .frame { --r: 0.5625; position: relative; aspect-ratio: 9 / 16; width: min(100cqw - var(--pad), (100cqh - var(--pad)) * var(--r)); height: auto;
+           overflow: hidden; background: rgba(0, 0, 0, .25); box-shadow: 0 40px 80px -50px rgba(0, 0, 0, .7); }
+  .frame[data-format="4:5"] { --r: 0.8; aspect-ratio: 4 / 5; }
+  .frame[data-format="1:1"] { --r: 1; aspect-ratio: 1 / 1; }
   /* printer's crop marks at the four corners of the proof */
   .marks { position: absolute; inset: -14px; pointer-events: none;
     --m: var(--line-2);
@@ -86,8 +89,10 @@
       linear-gradient(var(--m), var(--m)) 100% calc(100% - 14px) / 10px 1px no-repeat, linear-gradient(var(--m), var(--m)) calc(100% - 14px) 100% / 1px 10px no-repeat; }
   .frame canvas, .frame video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
   .frame [hidden] { display: none; }
-  .veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .18); opacity: 0; transition: opacity var(--slow) var(--ease); pointer-events: none; }
-  .frame.busy .veil { opacity: 1; }
+  /* the bar loader (bar-loader.js) takes the tool's colours */
+  .bl { --bl-fill: var(--foil); --bl-font: var(--sans); }
+  body.embedded .top { display: none; }
+  body.embedded .wrap { padding-top: 28px; }
   body[data-mode="setup"] .frame { cursor: none; touch-action: pan-y; }
   @media (pointer: fine) { body[data-mode="setup"] .frame { touch-action: none; } }
   @media (pointer: coarse) { body[data-mode="setup"] .frame { cursor: grab; } }
@@ -104,6 +109,8 @@
           letter-spacing: .18em; text-transform: uppercase; color: #fff; opacity: 0; pointer-events: none; transition: opacity .3s; }
   .peek button:hover::after { opacity: 1; }
   body:not([data-mode="setup"]) .peek { display: none; }
+  .draft-tag { position: absolute; z-index: 2; left: 12px; bottom: 12px; padding: 6px 9px; background: rgba(0, 0, 0, .55); color: rgba(255, 245, 230, .9); }
+  .draft-tag[hidden] { display: none; }
 
   /* caption under the proof: status on the left, actions on the right */
   .caption { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 6px 22px 0; min-height: 40px; }
@@ -131,7 +138,8 @@
   .lede { font: 400 15px/1.65 var(--serif); color: var(--ink-2); margin: 0 0 30px; max-width: 30em; }
   .card { padding: 26px 0 28px; border-top: 1px solid var(--line); }
   .step-h { display: flex; align-items: baseline; gap: 12px; margin: 0 0 18px; font: 500 10.5px/1.4 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--ink); }
-  .step-h span { font: 400 13px/1 var(--serif); letter-spacing: .06em; text-transform: none; color: var(--foil); }
+  .step-h span, details.card > summary > span { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--foil); border-radius: 50%;
+                  font: 400 12px/1 var(--serif); letter-spacing: 0; text-transform: none; color: var(--foil); }
   .step-h em { margin-left: auto; font: 400 12.5px/1 var(--serif); letter-spacing: .02em; text-transform: none; color: var(--ink-3); font-style: normal; }
 
   /* editions */
@@ -181,6 +189,9 @@
                        color: var(--ink-3); white-space: nowrap; text-align: left; transition: color var(--slow) var(--ease); }
   .seg button::after, .chip::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--foil); transform: scaleX(0); transform-origin: left; transition: transform var(--slow) var(--ease); }
   .seg button:hover, .chip:hover { color: var(--ink-2); }
+  /* one selection style everywhere: ink colour and a gold underline (no focus box after a click) */
+  .seg button:focus, .chip:focus { outline: none; }
+  .seg button:focus-visible::after, .chip:focus-visible::after { transform: scaleX(1); background: var(--line-2); }
   .seg button[aria-checked="true"], .chip[aria-checked="true"] { color: var(--ink); }
   .seg button[aria-checked="true"]::after, .chip[aria-checked="true"]::after { transform: scaleX(1); }
   .seg button small { display: block; margin-top: 3px; font: 400 11.5px/1 var(--serif); letter-spacing: .02em; text-transform: none; color: var(--ink-3); }
@@ -230,6 +241,8 @@
   details.more-opts > summary::after { content: '+'; font: 400 13px/1 var(--serif); color: var(--foil); }
   details.more-opts[open] > summary::after { content: '–'; }
   details.more-opts > .opts { margin-top: 14px; }
+  .card > details.more-opts { margin-top: 18px; }
+  .looks { margin-top: 18px; }
 
   /* materials: a hairline catalogue */
   .looks { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
@@ -245,7 +258,7 @@
   @media (max-width: 520px) { .looks { grid-template-columns: repeat(2, 1fr); } }
 
   /* camera and light */
-  details.card > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 12px; font: 500 10.5px/1.4 var(--sans); letter-spacing: .22em; text-transform: uppercase; }
+  details.card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; font: 500 10.5px/1.4 var(--sans); letter-spacing: .22em; text-transform: uppercase; }
   details.card > summary::-webkit-details-marker { display: none; }
   details.card > summary em { margin-left: auto; font: 400 13px/1 var(--serif); letter-spacing: .02em; text-transform: none; color: var(--ink-3); font-style: normal; }
   details.card > summary::after { content: '+'; font: 400 15px/1 var(--serif); color: var(--foil); }
@@ -266,19 +279,22 @@
   @media (prefers-reduced-motion: reduce) { .mv i { animation: none; } }
 
   /* ---------- the press: a hairline bar at the bottom ---------- */
-  .dock { position: sticky; bottom: 0; z-index: 5; margin-top: 8px; padding: 18px 0 20px; border-top: 1px solid var(--line-2);
-          background: var(--ground); box-shadow: 0 -24px 24px -12px var(--ground); }
-  .dock-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 14px; }
+  .dock { position: relative; margin-top: 8px; padding: 26px 0 0; border-top: 1px solid var(--line); }
+  .dock-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 22px; }
   .dock-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   .dock-opt > span { font: 500 9.5px/1.3 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-3); }
   .btn { position: relative; display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 54px; border: 1px solid var(--foil); border-radius: 999px; background: none;
          color: var(--ink); font: 400 13px/1 var(--serif); letter-spacing: .32em; text-transform: uppercase; text-decoration: none; transition: background var(--slow) var(--ease), color var(--slow), opacity var(--slow); }
   .btn::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--foil); }
   .btn:hover { background: color-mix(in srgb, var(--foil) 14%, transparent); }
+  #renderBtn { background: var(--foil); color: #17120e; border-color: var(--foil); }
+  #renderBtn::before { background: #17120e; }
+  #renderBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--foil) 86%, #fff); }
   .btn:disabled { opacity: .35; cursor: default; }
   .btn.ghost { border-color: var(--line-2); }
   .btn.ghost::before { background: var(--line-2); }
   .sub-go { font: 400 12.5px/1.5 var(--serif); color: var(--ink-3); text-align: center; margin: 12px 0 0; }
+  .sub-go:empty { display: none; }
   .sub-go.warn { color: #e2a86a; }
   .progress { display: none; }
   .progress .bar { height: 1px; background: var(--line-2); overflow: hidden; }
@@ -307,7 +323,7 @@
   body[data-mode="rendering"] .setup, body[data-mode="done"] .setup { opacity: .4; pointer-events: none; transition: opacity var(--slow); }
   .unsupported { display: none; margin-top: 12px; font: 400 13px/1.5 var(--serif); color: #e2a86a; }
   body.no-support .unsupported { display: block; }
-  @media (max-width: 520px) { .dock { padding: 12px 0 14px; } .dock .ready .sub-go { display: none; } .btn { height: 48px; } }
+  @media (max-width: 520px) { .dock { padding: 20px 0 0; } .btn { height: 48px; } }
 
   .foot { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 0 36px 40px; color: var(--ink-3); font: 400 12px/1.6 var(--serif); }
   .foot a { color: var(--ink-2); text-underline-offset: 4px; text-decoration-color: var(--line-2); }
@@ -328,13 +344,11 @@
 </head>
 <body data-mode="setup">
 <div class="ground-mark" aria-hidden="true"><span id="groundMark">P</span></div>
-<div class="loader" id="loader" aria-hidden="true"><div class="press" data-t="Poinçon">Poinçon</div><small class="caps">Preparing the press</small></div>
+<div class="loader" id="loader" aria-hidden="true"><div class="press" data-t="Poinçon">Poinçon</div></div>
 <div class="turn" id="turnCursor" aria-hidden="true">Turn</div>
 
 <header class="top">
-  <div class="left caps">Atelier of pressed marks</div>
   <div class="wordmark">Poinçon</div>
-  
 </header>
 
 <main class="wrap">
@@ -342,42 +356,32 @@
     <div class="stage">
       <div class="crop">
         <div class="frame busy" id="frame" data-format="9:16">
-          <div class="veil"></div>
-          <div class="peek" id="peek" role="radiogroup" aria-label="Material shown in the proof" hidden></div>
+          <div class="peek" id="peek" role="radiogroup" aria-label="Material shown in the preview" hidden></div>
+          <div class="draft-tag caps" id="draftTag" hidden>Low-quality preview</div>
         </div>
         <div class="marks" aria-hidden="true"></div>
       </div>
     </div>
     <div class="caption">
-      <div class="pill caps working" id="pill"><span class="dot"></span><span id="pillText">Preparing the press</span></div>
+      <div class="pill caps working" id="pill"><span class="dot"></span><span id="pillText">Loading</span></div>
       <div class="stage-actions">
-        <button class="iconbtn caps" id="playBtn"><i><svg viewBox="0 0 12 12"><path d="M4 2.5 9.5 6 4 9.5Z"/></svg></i><span>Motion</span></button>
-        <button class="iconbtn caps" id="posterBtn"><i><svg viewBox="0 0 12 12"><path d="M6 1.5v7M3 6l3 3 3-3M2 10.5h8"/></svg></i><span>Poster</span></button>
+        <button class="iconbtn caps" id="playBtn"><i><svg viewBox="0 0 12 12"><path d="M4 2.5 9.5 6 4 9.5Z"/></svg></i><span>Play motion</span></button>
+        <button class="iconbtn caps" id="posterBtn"><i><svg viewBox="0 0 12 12"><path d="M6 1.5v7M3 6l3 3 3-3M2 10.5h8"/></svg></i><span>Save image</span></button>
       </div>
     </div>
-    <div class="gpu" id="gpu"></div>
-    <div class="gpu-tip" id="gpuTip" hidden></div>
   </section>
 
-  <section class="panel" aria-label="Your film">
-    <h1>Your mark, made physical</h1>
-    <p class="lede">Your mark pressed into paper, suede and metal, and filmed under real light. Everything happens on this page; your logo is never uploaded.</p>
-
+  <section class="panel" aria-label="Make a video">
     <div class="setup">
       <div class="card">
-        <div class="step-h">Editions<em>or compose below</em></div>
-        <div class="scenes" id="scenes"></div>
-      </div>
-
-      <div class="card">
-        <div class="step-h"><span>N° 01</span>Your mark</div>
+        <div class="step-h"><span>1</span>Logo</div>
         <label class="drop" id="drop">
           <div class="thumb" id="logoThumb"></div>
           <div class="txt">
-            <div class="t1" id="logoT1">Place your mark</div>
-            <div class="t2" id="logoT2">SVG, or PNG with a transparent background</div>
+            <div class="t1" id="logoT1">Upload your logo</div>
+            <div class="t2" id="logoT2">SVG or transparent PNG</div>
           </div>
-          <span class="btn-s" id="pickBtn">Choose</span>
+          <span class="btn-s" id="pickBtn">Upload</span>
           <input type="file" id="file" accept=".svg,image/svg+xml,image/png,image/webp">
         </label>
         <p class="note" id="logoNote"></p>
@@ -391,45 +395,47 @@
             <span class="count" id="subCount">18</span>
           </label>
         </div>
-        <div class="opts faces">
-          <div class="opt"><span>Typeface</span><div class="seg" role="radiogroup" aria-label="Typeface character" id="faceCats"></div></div>
-          <div class="opt"><span></span><div class="chips" role="radiogroup" aria-label="Typeface" id="faces"></div></div>
-          <div class="opt"><span>Size</span><input type="range" id="markSize" min="0.4" max="1.4" step="0.01" value="0.8" aria-label="Size of the mark"></div>
-          <div class="opt"><span>Position</span><input type="range" id="markY" min="-0.08" max="0.08" step="0.002" value="0" aria-label="Height of the mark"></div>
-        </div>
+        <details class="more-opts" id="textOpts">
+          <summary>Typeface and size</summary>
+          <div class="opts faces">
+            <div class="opt"><span>Style</span><div class="seg" role="radiogroup" aria-label="Typeface style" id="faceCats"></div></div>
+            <div class="opt"><span>Typeface</span><div class="chips" role="radiogroup" aria-label="Typeface" id="faces"></div></div>
+            <div class="opt"><span>Size</span><input type="range" id="markSize" min="0.4" max="1.4" step="0.01" value="0.8" aria-label="Size of the logo"></div>
+            <div class="opt"><span>Height</span><input type="range" id="markY" min="-0.08" max="0.08" step="0.002" value="0" aria-label="Height of the logo"></div>
+          </div>
+        </details>
       </div>
 
       <div class="card">
-        <div class="step-h"><span>N° 02</span>Form</div>
-        <div class="shapes" role="radiogroup" aria-label="Form" id="shapes"></div>
+        <div class="step-h"><span>2</span>Object and material</div>
+        <div class="shapes" role="radiogroup" aria-label="Object" id="shapes"></div>
         <div class="opts" id="opts"></div>
-      </div>
-
-      <div class="card">
-        <div class="step-h"><span>N° 03</span>Material</div>
         <div class="looks" role="radiogroup" aria-label="Material" id="looks"></div>
-        <div class="opts" style="margin-top:20px">
-          <div class="opt"><span>Finish</span><div class="chips" role="radiogroup" aria-label="Finish" id="finishes"></div></div>
-          <div class="opt"><span>Pattern</span><div class="chips" role="radiogroup" aria-label="Blind pattern" id="patterns"></div></div>
-          <div class="opt"><span>Backdrop</span><div class="swatches" role="radiogroup" aria-label="Backdrop" id="backdrops"></div></div>
-        </div>
+        <details class="more-opts" id="finishOpts">
+          <summary>Foil, pattern and backdrop</summary>
+          <div class="opts">
+            <div class="opt"><span>Foil</span><div class="chips" role="radiogroup" aria-label="Foil" id="finishes"></div></div>
+            <div class="opt"><span>Pattern</span><div class="chips" role="radiogroup" aria-label="Pattern" id="patterns"></div></div>
+            <div class="opt"><span>Backdrop</span><div class="swatches" role="radiogroup" aria-label="Backdrop" id="backdrops"></div></div>
+          </div>
+        </details>
       </div>
 
       <details class="card" id="direction">
-        <summary>Camera and light<em id="dirSummary">Editorial · Studio</em></summary>
+        <summary><span>3</span>Light and camera<em id="dirSummary">Editorial · Studio</em></summary>
         <div class="sub-h">Camera</div>
         <div class="chips" role="radiogroup" aria-label="Camera move" id="camChips"></div>
         <div class="opts" style="margin-top:16px">
           <div class="opt"><span>Lens</span><div class="seg" role="radiogroup" aria-label="Lens" id="lensSeg">
             <button role="radio" data-v="wide">Wide</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="tele">Close</button></div></div>
           <div class="opt"><span>Soft focus</span><input type="range" id="blur" min="0" max="2" step="0.05" value="1" aria-label="Soft focus"></div>
-          <div class="opt" id="loopRow"><span>Loop</span><button class="switch" role="switch" id="loopSw" aria-label="Seamless loop: wipe back to the first frame"></button></div>
+          <div class="opt" id="loopRow"><span>Loop</span><button class="switch" role="switch" id="loopSw" aria-label="Loop: end on the first frame"></button></div>
         </div>
-        <p class="endnote" id="endNote">Turn the object on the proof to choose the angle the film ends on.</p>
+        <p class="endnote" id="endNote"></p>
 
         <div class="sub-h">Light</div>
         <div class="chips" role="radiogroup" aria-label="Light" id="lightChips"></div>
-        <button class="linkbtn" id="manualToggle" aria-expanded="false">Adjust by hand</button>
+        <button class="linkbtn" id="manualToggle" aria-expanded="false">Adjust</button>
         <div class="manual" id="manual" hidden>
           <div class="opt"><span>Direction</span><input type="range" id="lAz" min="110" max="250" step="1" aria-label="Light direction"></div>
           <div class="opt"><span>Height</span><input type="range" id="lEl" min="4" max="45" step="1" aria-label="Light height"></div>
@@ -440,13 +446,14 @@
           <div class="opt"><span>Reflector</span><input type="range" id="lRefl" min="0" max="25" step="0.5" aria-label="Reflector on the shadow side"></div>
           <div class="opt"><span>Ambient</span><input type="range" id="lFill" min="0" max="0.3" step="0.005" aria-label="Ambient light"></div>
           <div class="opt"><span>Moving</span><button class="switch" role="switch" id="lMove" aria-label="Moving light"></button></div>
-          <button class="linkbtn" id="lightReset">Back to the preset</button>
+          <button class="linkbtn" id="lightReset">Reset</button>
         </div>
       </details>
     </div>
 
     <div class="dock" id="dock">
       <div class="ready">
+        <div class="step-h"><span>4</span>Video</div>
         <div class="dock-row">
           <div class="seg" role="radiogroup" aria-label="Format" id="formatSeg">
             <button role="radio" data-v="9:16">9:16</button>
@@ -454,38 +461,37 @@
             <button role="radio" data-v="1:1">1:1</button>
           </div>
           <div class="seg quality" role="radiogroup" aria-label="Quality" id="qualitySeg">
-            <button role="radio" data-v="draft">Draft<small id="estDraft">…</small></button>
-            <button role="radio" data-v="final">Final cut<small id="estFinal">…</small></button>
+            <button role="radio" data-v="draft">Quick preview</button>
+            <button role="radio" data-v="final">Full quality</button>
           </div>
         </div>
-        <div class="dock-opt"><span>All three formats</span><button class="switch small" role="switch" id="multi" aria-label="Also make the other two formats"></button></div>
-        <button class="btn" id="renderBtn" disabled>Press the film</button>
-        <p class="sub-go" id="qualityHint">A draft to judge the motion, the final cut to publish.</p>
+        <button class="btn" id="renderBtn" disabled>Render video</button>
+        <p class="sub-go" id="qualityHint"></p>
       </div>
 
       <div class="progress" id="progress" aria-live="polite">
         <div class="bar"><i id="barFill"></i></div>
         <div class="meta"><span id="progLeft"><b>Preparing</b></span><span id="progRight"></span></div>
         <button class="btn ghost" id="stopBtn">Stop</button>
-        <p class="sub-go">Keep this tab open and in view: in the background the film presses about half as fast.</p>
-        <p class="sub-go warn" id="bgNote" hidden>The tab was in the background for a while, so this run is slower than the estimate.</p>
+        <p class="sub-go">Keep this tab open and in view</p>
+        <p class="sub-go warn" id="bgNote" hidden>Slower while the tab is in the background</p>
       </div>
 
       <div class="done">
-        <h2>Your film is ready</h2>
+        <h2>Your video is ready</h2>
         <p id="doneMeta"></p>
         <div class="again-as" id="againAs" hidden></div>
-        <a class="btn" id="downloadBtn" download>Film</a>
+        <a class="btn" id="downloadBtn" download>Video</a>
         <div class="more" id="moreDownloads"></div>
-        <button class="btn ghost" id="againBtn">Change something</button>
+        <button class="btn ghost" id="againBtn">Back to edit</button>
       </div>
 
-      <div class="unsupported" id="unsupported">This browser can’t press the film. Please open the page in the latest Chrome or Edge on a computer.</div>
+      <div class="unsupported" id="unsupported">This browser can’t render video. Open the page in the latest Chrome or Edge on a computer.</div>
     </div>
   </section>
 </main>
 
-<footer class="foot">Poinçon · Built by <a href="https://amirmushich.com/lab/">Amir Mushich</a> · The house Orrin is fictional · Your settings and mark stay in this browser. <a href="#" id="forget">Forget them</a></footer>
+<footer class="foot">Poinçon · Built by <a href="https://amirmushich.com/lab/">Amir Mushich</a> · Orrin is a fictional brand · <a href="#" id="forget">Reset</a></footer>
 
 <script type="module" src="app.js"></script>
 </body>

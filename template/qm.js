@@ -788,6 +788,7 @@ in vec2 vUv; out vec4 o;
 uniform sampler2D uImg;
 uniform vec2 uRes;
 uniform float uWipe, uLineW, uBloom, uGrain, uSat, uPunch;
+uniform float uSoft;     // > 0 for quick frames with few samples: clamp lone bright speckles and soften the grain of the trace
 uniform vec2 uUvScale;   // < 1 when a quick preview was traced at lower resolution into the corner of the buffers
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 agxContrast(vec3 x){ vec3 x2 = x*x, x4 = x2*x2; return 15.5*x4*x2 - 40.14*x4*x + 31.96*x4 - 6.868*x2*x + 0.4298*x2 + 0.1191*x - 0.00232; }
@@ -811,6 +812,12 @@ vec3 agx(vec3 c){
 void main(){
   vec2 uv = vUv * uUvScale;
   vec3 c = textureLod(uImg, uv, 0.).rgb;
+  if (uSoft > 0.) {
+    vec3 m1 = textureLod(uImg, uv, 1.).rgb, m2 = textureLod(uImg, uv, 2.).rgb;
+    float lc = dot(c, vec3(0.2126, 0.7152, 0.0722)), lm = dot(m2, vec3(0.2126, 0.7152, 0.0722));
+    c *= min(1., (lm * 2.2 + 0.04) / max(lc, 1e-4));
+    c = mix(c, min(m1, c * 1.5 + 0.02), 0.55 * uSoft);
+  }
   vec3 b = textureLod(uImg, uv, 2.).rgb * 0.4 + textureLod(uImg, uv, 3.5).rgb * 0.35 + textureLod(uImg, uv, 5.).rgb * 0.25;
   c += max(b - 1.2, 0.) * uBloom;
   c = agx(c);
@@ -845,6 +852,44 @@ function program(gl, fs, defines = '') {
   const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
   return { p, u };
+}
+
+// The same program without blocking the page: with KHR_parallel_shader_compile the driver compiles in the background
+// and the page keeps animating; we poll until it is done, then check for errors.
+async function programAsync(gl, fs, defines = '') {
+  const ext = gl.getExtension('KHR_parallel_shader_compile');
+  if (!ext) return program(gl, fs, defines);
+  if (defines) fs = fs.replace('#version 300 es\n', '#version 300 es\n' + defines);
+  const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const vs = mk(gl.VERTEX_SHADER, VS), fsh = mk(gl.FRAGMENT_SHADER, fs);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fsh);
+  gl.bindAttribLocation(p, 0, 'p');
+  gl.linkProgram(p);
+  while (!gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR)) await new Promise(r => setTimeout(r, 30));
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(fsh) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(p));
+  }
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+  return { p, u };
+}
+const GPU_COST = { msPerMU: 0 };
+const tracerDefines = (shape, slab) => `#define SHAPE ${shape}\n#define SLAB ${shape === 1 ? slab : 0}\n`;
+// Compile the tracer for the other object families in a throwaway context, so the browser's shader cache already has
+// them when the visitor switches form (a cold compile takes seconds; a cached one a fraction of a second).
+export async function warmShaders(skip = '', stop = () => false) {
+  const c = document.createElement('canvas'); c.width = c.height = 1;
+  const gl = c.getContext('webgl2');
+  if (!gl || !gl.getExtension('KHR_parallel_shader_compile')) return;
+  try {
+    for (const [shape, slab] of [[1, 0], [1, 1], [2, 0], [1, 3], [1, 2], [0, 0]]) {
+      if (stop()) break;
+      if (`${shape}|${slab}` === skip) continue;
+      try { const pr = await programAsync(gl, FS_TRACE, tracerDefines(shape, slab)); gl.deleteProgram(pr.p); } catch {}
+    }
+  } finally { gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }
 
 function hex(h) {
@@ -989,8 +1034,9 @@ export function kelvin(K) {
  *   fontURL    optional URL of the wordmark font
  * Returns { W, H, fps, duration, frames, posterTime, canvas, gl, draw(t, passes, spp, view?), viewAt(t), dispose() }.
  */
-export async function createQM({ canvas, brief, plates, materials, root = ROOT_DEFAULT, logoURL = null, fontURL = null }) {
+export async function createQM({ canvas, brief, plates, materials, root = ROOT_DEFAULT, logoURL = null, fontURL = null, onStage = null }) {
   const ROOT = root;
+  const T = { t0: performance.now() }, tmark = k => { T[k] = Math.round(performance.now() - T.t0); try { onStage?.(k); } catch {} };   // setup timings, read by the page
   const [W, H] = FORMATS[brief.format || '9:16'];
   const fps = brief.fps || 60;
   const aspect = W / H;
@@ -1084,6 +1130,8 @@ export async function createQM({ canvas, brief, plates, materials, root = ROOT_D
     });
   }
 
+  tmark('plates');
+  await yieldNow();
   const { M, fw, fh, FS, rect, FAM, word: WORD } = await buildMask(brief, W, H, { root: ROOT, logoURL, fontURL });
   const pat = buildPattern(brief, W, H, FAM, WORD);
   let patTex = null;
@@ -1132,12 +1180,16 @@ export async function createQM({ canvas, brief, plates, materials, root = ROOT_D
     fields.set(key, f);
     return f;
   }
+  tmark('mask');
+  await yieldNow();
   for (const seg of segs) seg.field = fieldFor(seg.mat);
+  tmark('field');
 
   // accumulation ping-pong (float32), resolved image with mips for the glow
   let accA = target(gl, W, H, gl.RGBA32F, false), accB = target(gl, W, H, gl.RGBA32F, false);
   const resolved = target(gl, W, H, gl.RGBA16F, true);
-  const tracer = program(gl, FS_TRACE, `#define SHAPE ${geo.shape}\n#define SLAB ${geo.shape === 1 ? geo.slabMode : 0}\n`), resolve = program(gl, FS_RESOLVE), final = program(gl, FS_FINAL);
+  const tracer = await programAsync(gl, FS_TRACE, tracerDefines(geo.shape, geo.slabMode)), resolve = program(gl, FS_RESOLVE), final = program(gl, FS_FINAL);
+  tmark('shaders');
   const vb = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vb);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -1369,6 +1421,26 @@ export async function createQM({ canvas, brief, plates, materials, root = ROOT_D
   // view (optional): a fixed camera, e.g. the web page's drag-to-turn preview; the light still follows t
   // abort (optional): checked between passes; when it returns true the frame is dropped and draw resolves false
   // res (optional, 0.25–1): trace fewer pixels for quick previews on slow graphics; the frame is upscaled
+  // GPU jobs are kept near 40 ms: a long job freezes the whole browser (no clicks, no painting) on slow graphics.
+  // The cost is learned per million pixel-samples, so a small quick frame does not talk a big pass into one huge job.
+  // Shared by every renderer on the page (GPU_COST), so a new object or format starts from what this GPU is known to do;
+  // before the first measurement a pass is cut into 8 strips to be safe.
+  let strips = 1;
+  const STRIP_MS = 40;
+  function tune(ms, mu) {
+    if (mu <= 0) return;
+    const k = ms / mu;
+    GPU_COST.msPerMU = GPU_COST.msPerMU ? GPU_COST.msPerMU * 0.6 + k * 0.4 : k;
+  }
+  const planStrips = mu => (strips = GPU_COST.msPerMU ? Math.max(1, Math.min(64, Math.ceil(GPU_COST.msPerMU * mu / STRIP_MS))) : 16);
+  // wait for the GPU without blocking the page: gl.finish() returns at once on some drivers (SwiftShader), so a fence is polled
+  async function gpuDone() {
+    const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (!f) { gl.finish(); return; }
+    try { while (gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise(r => setTimeout(r, 2)); }
+    finally { gl.deleteSync(f); }
+  }
   async function draw(t, passes = PASSES, spp = SPP, view = null, abort = null, res = 1) {
     res = clamp(res, 0.25, 1);
     RW = Math.max(1, Math.round(W * res)); RH = Math.max(1, Math.round(H * res));
@@ -1379,13 +1451,35 @@ export async function createQM({ canvas, brief, plates, materials, root = ROOT_D
       const ly = layout(tp);
       const cam = fixed || camera(ly.t);
       const base = p * spp;
+      // the parts of this pass: one per variant across the wipe line, each cut into vertical strips on a slow GPU
+      const parts = [];
       if (ly.B) {
         const x = Math.round(clamp(ly.w) * RW);
-        if (x > 0) tracePass(ly.B[0], ly.B[1], ly.B[2], cam, p === 0, base, spp, [0, x]);
-        if (x < RW) tracePass(ly.A[0], ly.A[1], ly.A[2], cam, p === 0, base, spp, [x, RW]);
-      } else tracePass(ly.A[0], ly.A[1], ly.A[2], cam, p === 0, base, spp, null);
-      [accA, accB] = [accB, accA];
-      if (passes > 4 && p % 4 === 3) { gl.finish(); await yieldNow(); if (abort && abort()) return false; }
+        if (x > 0) parts.push([ly.B, 0, x]);
+        if (x < RW) parts.push([ly.A, x, RW]);
+      } else parts.push([ly.A, 0, RW]);
+      const mu = RW * RH * spp / 1e6;
+      if (planStrips(mu) === 1) {
+        // fast GPU: one job per part; time the first pass of each call to keep the cost estimate current
+        const t0 = p === 0 ? performance.now() : 0;
+        for (const [V, x0, x1] of parts) tracePass(V[0], V[1], V[2], cam, p === 0, base, spp, ly.B ? [x0, x1] : null);
+        [accA, accB] = [accB, accA];
+        if (p === 0) { await gpuDone(); tune(performance.now() - t0, mu); if (abort && abort((p + 1) / passes)) return false; }
+        else if (passes > 4 && p % 4 === 3) { await gpuDone(); if (abort && abort((p + 1) / passes)) return false; }
+      } else {
+        // slow GPU: small jobs, and the page gets a turn after each one, so clicks and the loader keep working
+        for (let k = 0; k < strips; k++) {
+          const s0 = Math.round(k * RW / strips), s1 = Math.round((k + 1) * RW / strips);
+          const t0 = performance.now();
+          for (const [V, x0, x1] of parts) {
+            const a0 = Math.max(s0, x0), a1 = Math.min(s1, x1);
+            if (a1 > a0) tracePass(V[0], V[1], V[2], cam, p === 0, base, spp, [a0, a1]);
+          }
+          await gpuDone(); const sm = performance.now() - t0; tune(sm, mu / strips);
+          if (abort && abort((p + 1) / passes)) return false;
+        }
+        [accA, accB] = [accB, accA];
+      }
     }
     // resolve → glow mips → AgX
     gl.bindFramebuffer(gl.FRAMEBUFFER, resolved.fb);
@@ -1413,12 +1507,13 @@ export async function createQM({ canvas, brief, plates, materials, root = ROOT_D
     gl.uniform1f(F.uGrain, brief.grain ?? 0.012);
     gl.uniform1f(F.uSat, brief.saturation ?? 1.12);
     gl.uniform1f(F.uPunch, brief.punch ?? 1.12);
+    F.uSoft && gl.uniform1f(F.uSoft, passes * spp < 4 ? 1 : passes * spp < 12 ? 0.5 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   let disposed = false;
   return {
-    W, H, fps, duration: D, frames: Math.round(D * fps), posterTime, canvas: cv, gl,
+    W, H, fps, timings: T, get strips() { return strips; }, variant: `${geo.shape}|${geo.shape === 1 ? geo.slabMode : 0}`, duration: D, frames: Math.round(D * fps), posterTime, canvas: cv, gl,
     draw: (t, passes, spp, view, abort, res) => { if (disposed) throw new Error('renderer disposed'); return draw(t, passes, spp, view, abort, res); },
     viewAt: t => ({ ...camParams(t) }),
     dispose() {

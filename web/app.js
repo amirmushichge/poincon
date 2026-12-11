@@ -1,7 +1,8 @@
 // Poinçon · web page. Everything runs in this tab: the logo is read locally, the film is rendered on the
 // visitor's graphics card with the same renderer as the kit (../template/qm.js) and encoded to MP4 here.
-import { createQM, SHOTS, resolveShape, LIGHTS } from '../template/qm.js';
+import { createQM, SHOTS, resolveShape, LIGHTS, warmShaders } from '../template/qm.js';
 import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer-5.1.3.mjs';
+import { barLoader } from './bar-loader.js';
 
 const ROOT = '../';
 const SAMPLE_LOGO = ROOT + 'assets/logos/orrin.svg';
@@ -19,7 +20,7 @@ const LOOKS = [
     seq: [{ plate: 'black-paper', finish: 'foil', foil_color: 'black' }] },
   { id: 'titanium', l1: 'Brushed titanium', l2: 'Engraved', img: 'img/titanium.webp',
     seq: [{ plate: 'titanium-brushed', finish: 'blind' }] },
-  { id: 'all', l1: 'All four', l2: 'One film that moves through every material', img: 'img/all-wide.webp', seq: null, wide: true },
+  { id: 'all', l1: 'All four', l2: 'One video through every material', img: 'img/all-wide.webp', seq: null, wide: true },
 ];
 LOOKS[4].seq = LOOKS.slice(0, 4).map(l => l.seq[0]);
 
@@ -136,6 +137,7 @@ function loadState() {
       else dst[k] = src[k];
     } };
     merge(state, saved);
+    state.multi = false;
     if (!state.light.manual || typeof state.light.manual !== 'object') state.light.manual = {};
   } catch {}
 }
@@ -345,12 +347,12 @@ async function setLogo(file, sample = false) {
     state.logo = lg;
     if (sample) { try { localStorage.removeItem(LOGO_KEY); } catch {} } else saveLogo(file);
     $('logoThumb').style.backgroundImage = `url("${lg.url}")`;
-    $('logoT1').textContent = sample ? 'Orrin, a sample mark' : lg.name;
-    $('logoT2').textContent = sample ? 'Place your own mark to replace it' : 'Place another file to replace it';
-    $('pickBtn').textContent = sample ? 'Choose' : 'Replace';
+    $('logoT1').textContent = sample ? 'Sample logo' : lg.name;
+    $('logoT2').textContent = 'SVG or transparent PNG';
+    $('pickBtn').textContent = sample ? 'Upload' : 'Replace';
     setNote(lg.notes.join(' '), false);
     if (!sample) {
-      $('logoNote').insertAdjacentHTML('beforeend', `${lg.notes.length ? ' ' : ''}<button class="link-s" id="useSample">Use the sample instead</button>`);
+      $('logoNote').insertAdjacentHTML('beforeend', `${lg.notes.length ? ' ' : ''}<button class="link-s" id="useSample">Use the sample</button>`);
       $('useSample').onclick = e => { e.preventDefault(); loadSample(); };
     }
     syncNamePlaceholders();
@@ -406,6 +408,24 @@ function dropRenderer(cur) {
 }
 const syncGL = gl => { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
 
+// ---------- loaders ----------
+// Anything that may take over a second shows the bar loader: on the proof, and on the opening screen.
+let stageLd = null, pageLd = null, nextLabel = '';
+const STAGE_P = { plates: 0.3, mask: 0.45, field: 0.6, shaders: 0.85 };
+function busy(on, label) {
+  $('frame').classList.toggle('busy', on);
+  stageLd ||= barLoader($('frame'));
+  if (on) stageLd.show(label || 'Loading'); else stageLd.hide();
+}
+function stageProgress(k, label) {
+  const p = STAGE_P[k];
+  if (p == null) return;
+  stageLd?.progress(p, label);
+  if (!revealed) pageLd?.progress(p, 'Loading');
+}
+// what the next proof is waiting for, shown on the loader
+function loading(label) { nextLabel = label; }
+
 // ---------- poster ----------
 let posterReq = 0, posterChain = Promise.resolve(), posterTimer = 0;
 function schedulePoster(delay = 0) {
@@ -414,8 +434,9 @@ function schedulePoster(delay = 0) {
   if (preview) preview.stop = true;
   const id = ++posterReq;
   $('renderBtn').disabled = true;
-  $('frame').classList.add('busy');
-  setPill('Pressing a new proof', true);
+  const label = nextLabel || 'Updating'; nextLabel = '';
+  busy(true, label);
+  $('pill').classList.add('hidden');
   setGround();
   posterTimer = setTimeout(() => { posterChain = posterChain.then(() => makePoster(id)).catch(err => showError(err)); }, delay);
 }
@@ -433,14 +454,21 @@ async function makePosterInner(id) {
   const q = QUALITY.final;
   // "All four" previews one material at a time (picked on the stage); the film still has all four
   const brief = buildBrief(q, state.look === 'all' ? LOOKS[state.peek].id : state.look);
+  // let the loader paint before the heavy setup starts
+  await sleep(40);
+  if (id !== posterReq) return;
   const canvas = document.createElement('canvas');
   const t0 = performance.now();
-  const r = await createQM({ canvas, brief: { ...brief, field_scale: 2.5 }, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL() });
+  const label = stageLd?.el.querySelector('.bl-label')?.textContent || 'Loading';
+  const r = await createQM({ canvas, brief: { ...brief, field_scale: 2.5 }, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL(),
+                             onStage: k => { if (id === posterReq) stageProgress(k, label); } });
   if (id !== posterReq) { dropRenderer({ r, canvas }); return; }
   const gl = r.gl;
   // first draw compiles the shaders; then a quick look, then the full-quality poster
+  const tBuilt = performance.now() - t0;
   await r.draw(r.posterTime, 1, 1, orbit.view); syncGL(gl);
   const setupS = (performance.now() - t0) / 1000;
+  (window.__qmSetup ||= []).push({ fmt: brief.format, shape: brief.object?.shape || 'plane', ...r.timings, built: Math.round(tBuilt), firstDraw: Math.round(setupS * 1000 - tBuilt) });
   const old = current; current = { r, canvas, T: r.posterTime };
   mountCanvas(canvas); dropRenderer(old);
   $('frame').dataset.format = state.format;
@@ -449,36 +477,50 @@ async function makePosterInner(id) {
   await r.draw(r.posterTime, 2, 2, orbit.view); syncGL(gl); present(canvas);
   const tFast = (performance.now() - t1) / 1000;
   if (id !== posterReq) return;
-  setPill('Lighting the proof', true);
+  // the proof is usable now; the full-quality pass refines it in the background and stops as soon as something changes
+  busy(false);
+  $('renderBtn').disabled = false;
+  revealPage();
+  // a first estimate from the quick look, so the render time shows at once
+  if (!calib || calib.px !== r.W * r.H) { const a0 = Math.max(1e-5, tFast / 4); calib = { a: a0, b: 0.004, px: r.W * r.H, setupS, rough: true }; updateEstimates(); }
 
+  // on slow graphics the refine gets a budget of about 8 s instead of the full 32 passes
+  const passes = Math.max(4, Math.min(q.passes, Math.round(8 / Math.max(1e-4, tFast / 4) / q.spp)));
   t1 = performance.now();
-  await r.draw(r.posterTime, q.passes, q.spp, orbit.view); syncGL(gl); present(canvas);
+  const ok = await r.draw(r.posterTime, passes, q.spp, orbit.view, () => id !== posterReq); syncGL(gl);
+  if (ok === false || id !== posterReq) return;
+  present(canvas);
   const tFull = (performance.now() - t1) / 1000;
-  if (id !== posterReq) return;
 
-  const a = Math.max(1e-5, (tFull - tFast) / (q.passes * q.spp - 4));
+  const a = Math.max(1e-5, (tFull - tFast) / Math.max(1, passes * q.spp - 4));
   const b = Math.max(0.004, tFast - 4 * a);
   calib = { a, b, px: r.W * r.H, setupS };
-  window.__quietMarkCalib = { ...calib, tFast, tFull };
-  $('frame').classList.remove('busy');
+  window.__quietMarkCalib = { ...calib, tFast, tFull, passes, strips: r.strips };
   posterPill();
   updateEstimates();
   $('renderBtn').disabled = false;
   window.__qmPoster = canvas;   // for local checks
+  warmOnce(r.variant);
+}
+// after the first proof, compile the other objects' shaders in the background so switching objects is quick
+let warmed = false;
+function warmOnce(variant) {
+  if (warmed) return;
+  warmed = true;
+  setTimeout(() => warmShaders(variant, () => mode === 'rendering').catch(() => {}), 600);
 }
 function syncEndNote() {
   const n = $('endNote');
   if (orbit.view) {
-    n.innerHTML = 'The film ends on the angle you set on the proof. <button id="endReset">Return to the standard ending</button>';
+    n.innerHTML = 'End angle: set on the preview · <button id="endReset">Reset</button>';
     $('endReset').onclick = () => resetView();
-  } else n.textContent = 'Turn the object on the proof to choose the angle the film ends on.';
+  } else n.textContent = '';
 }
 let pillTimer = 0;
 function posterPill() {
   syncEndNote();
   clearTimeout(pillTimer);
-  pillTimer = setTimeout(() => { if (mode === 'setup' && !orbit.running) $('pill').classList.add('hidden'); }, 3500);
-  setPill(orbit.view ? 'Your angle · double-click to return' : 'Proof · last frame', false);
+  $('pill').classList.add('hidden');
   revealPage();
 }
 
@@ -487,9 +529,24 @@ function posterPill() {
 let posterBusy = false;
 const orbit = { view: null, dirty: false, running: false, refining: false, spp: 2, res: 1, token: 0, timer: 0, drag: null };
 // keep quick frames near 30 fps: first fewer samples, then fewer pixels (slow laptop graphics), and back up when there is room
+// a single sample per pixel shows foil and paper as white and grey speckles, so pixels go first and samples stay at 2 or more
 function adapt(o, dt) {
-  if (dt > 40) { if (o.spp > 1) o.spp--; else o.res = Math.max(0.35, o.res * 0.8); }
+  if (dt > 40) { if (o.res > 0.5) o.res = Math.max(0.5, o.res * 0.8); else if (o.spp > 2) o.spp--; else o.res = Math.max(0.25, o.res * 0.8); }
   else if (dt < 14) { if (o.res < 1) o.res = Math.min(1, o.res * 1.15); else o.spp = Math.min(8, o.spp + 1); }
+}
+window.__qmOrbit = orbit;   // for local checks
+// after the hand stops, the sharp version can take seconds on laptop graphics: a bar at the foot of the proof says so
+let orbitLd = null, orbitLdTimer = 0;
+function orbitBar(p) {
+  if (p == null) { clearTimeout(orbitLdTimer); orbitLdTimer = 0; orbitLd?.hide(); return; }
+  if (!orbitLd) {
+    orbitLd = barLoader($('frame'));
+    Object.assign(orbitLd.el.style, { top: 'auto', bottom: '26px', height: 'auto' });
+    orbitLd.el.style.setProperty('--bl-veil', 'transparent');
+  }
+  if (orbitLd.on) orbitLd.progress(p, 'Sharpening');
+  else if (!orbitLdTimer) orbitLdTimer = setTimeout(() => { orbitLdTimer = -1; orbitLd.progress(p, 'Sharpening'); }, 500);
+  else if (orbitLdTimer === -1) orbitLd.progress(p, 'Sharpening');
 }
 const nextFrame = () => new Promise(r => { requestAnimationFrame(() => r()); setTimeout(r, 50); });
 function baseView() { return orbit.view || current.r.viewAt(current.T); }
@@ -521,13 +578,18 @@ async function refineOrbit() {
   const stale = () => tok !== orbit.token || cur !== current;
   orbit.refining = true;
   try {
-    for (const [p, sp] of [[4, 4], [32, 4]]) {
-      const ok = await cur.r.draw(cur.T, p, sp, orbit.view, stale); syncGL(cur.r.gl);
-      if (ok === false || stale()) return;
-      present(cur.canvas);
-    }
+    // a quick clean look first, then the full one; on slow graphics the full one gets a budget of about 8 s
+    const t0 = performance.now();
+    let ok = await cur.r.draw(cur.T, 4, 4, orbit.view, f => { orbitBar(f * 0.15); return stale(); }); syncGL(cur.r.gl);
+    if (ok === false || stale()) return;
+    present(cur.canvas);
+    const perPass = (performance.now() - t0) / 4000;
+    const passes = Math.max(6, Math.min(32, Math.round(8 / Math.max(1e-4, perPass))));
+    ok = await cur.r.draw(cur.T, passes, 4, orbit.view, f => { orbitBar(0.15 + f * 0.85); return stale(); }); syncGL(cur.r.gl);
+    if (ok === false || stale()) return;
+    present(cur.canvas);
     posterPill();
-  } finally { orbit.refining = false; if (orbit.dirty && !posterBusy) runOrbit(); }
+  } finally { orbit.refining = false; orbitBar(null); if (orbit.dirty && !posterBusy) runOrbit(); }
 }
 function resetView() {
   if (!orbit.view || !current) return;
@@ -647,9 +709,6 @@ function renderOpts() {
     main.push(segRow('Cover', [['soft', 'Soft'], ['hard', 'Hard']], k.cover, v => { k.cover = v; }));
     more.push(range('Thickness', 0.015, 0.11, 0.005, k.thickness, v => { k.thickness = v; }));
   } else {
-    const n = document.createElement('p'); n.className = 'hint'; n.style.margin = '0';
-    n.textContent = 'The material fills the whole frame and runs past its edges.';
-    main.push(n);
   }
   box.append(...main);
   if (more.length) {
@@ -673,6 +732,7 @@ function buildShapes() {
       state.obj.shape = sh.id;
       box.querySelectorAll('.shape').forEach(x => x.setAttribute('aria-checked', String(x === b)));
       orbit.view = null; orbit.token++;
+      loading('Loading ' + sh.label.toLowerCase());
       renderOpts(); schedulePoster();
     });
     box.append(b);
@@ -722,6 +782,7 @@ function syncLoop() {
 }
 function buildScenes() {
   const box = $('scenes');
+  if (!box) return;
   for (const sc of SCENES) {
     const b = document.createElement('button'); b.className = 'scene'; b.dataset.v = sc.id;
     b.innerHTML = `<img src="img/scene-${sc.id}.webp" alt=""><span class="n">N° ${String(SCENES.indexOf(sc) + 1).padStart(2, '0')}</span><span class="t">${sc.label}</span>`;
@@ -768,7 +829,7 @@ const pageStart = performance.now();
 function revealPage() {
   if (revealed) return;
   revealed = true;
-  setTimeout(() => $('loader').classList.add('gone'), Math.max(0, 1600 - (performance.now() - pageStart)));
+  setTimeout(() => { $('loader').classList.add('gone'); pageLd?.hide(); }, Math.max(0, 1600 - (performance.now() - pageStart)));
 }
 function wireCursor() {
   const fr = $('frame'), c = $('turnCursor');
@@ -890,13 +951,10 @@ function fmtRange(s) {
 }
 
 function updateEstimates() {
-  const ed = estimate('draft'), ef = estimate('final');
-  $('estDraft').textContent = ed ? fmtRange(ed) : '…';
-  $('estFinal').textContent = ef ? fmtRange(ef) : '…';
+  const ef = estimate('final');
   if (!state.quality && ef) setQuality(ef <= 12 * 60 ? 'final' : 'draft');
-  const hint = $('qualityHint');
-  if (ef && ef > 30 * 60) hint.textContent = 'The final cut takes a while on this computer. Judge the motion in a draft first.';
-  else hint.textContent = 'A draft to judge the motion, the final cut to publish.';
+  const e = estimate(state.quality || 'draft');
+  $('qualityHint').textContent = e ? `Renders in about ${fmtRange(e)}` : '';
 }
 
 // ---------- film ----------
@@ -918,7 +976,7 @@ async function makeFilm() {
   setMode('rendering');
   stopFlag = false;
   $('barFill').style.width = '0%';
-  $('progLeft').innerHTML = '<b>Preparing the studio</b>';
+  $('progLeft').innerHTML = '<b>Preparing</b>';
   $('progRight').textContent = '';
   let wake = null;
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
@@ -952,11 +1010,12 @@ async function renderOne(q, qk, fmt, idx, total) {
   const brief = buildBrief(q, state.look, fmt);
   if (orbit.view) brief.poster_view = { ...orbit.view };
   const canvas = document.createElement('canvas');
-  const r = await createQM({ canvas, brief, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL() });
-  const old = current; current = { r, canvas, T: r.posterTime };
   $('frame').dataset.format = fmt;
+  busy(true, 'Starting render');
+  const r = await createQM({ canvas, brief, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL(),
+                             onStage: k => stageProgress(k, 'Starting render') });
+  const old = current; current = { r, canvas, T: r.posterTime };
   mountCanvas(canvas); dropRenderer(old);
-  $('frame').classList.remove('busy');
 
   const { W, H, fps } = r;
   const frames = r.frames;
@@ -973,6 +1032,7 @@ async function renderOne(q, qk, fmt, idx, total) {
     if (stopFlag || encErr) break;
     await r.draw(i / fps);
     present(canvas);
+    if (i === 0) busy(false);
     const vf = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
     enc.encode(vf, { keyFrame: i % (fps * 2) === 0 });
     vf.close();
@@ -984,11 +1044,11 @@ async function renderOne(q, qk, fmt, idx, total) {
     const left = (frames - done) * ema;
     $('progLeft').innerHTML = `<b>${Math.floor(all * 100)}%</b> · ${lead}frame ${done} of ${frames}`;
     $('progRight').textContent = done < 6 ? 'measuring…' : left < 5 ? 'almost done' : `about ${fmtDur(left)} left${total > 1 && idx < total - 1 ? ' for this one' : ''}`;
-    setPill(`Pressing · ${Math.floor(all * 100)}%`, true);
+    setPill(`Rendering · ${Math.floor(all * 100)}%`, true);
   } } catch (e) { encErr = e; }
   if (encErr) { try { enc.close(); } catch {} throw encErr; }
   if (stopFlag) { try { enc.close(); } catch {} return null; }
-  $('progLeft').innerHTML = `<b>Finishing the file</b>${total > 1 ? ` · ${fmt}` : ''}`;
+  $('progLeft').innerHTML = `<b>Saving the file</b>${total > 1 ? ` · ${fmt}` : ''}`;
   await enc.flush(); enc.close();
   muxer.finalize();
   const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
@@ -1026,16 +1086,16 @@ function showFilms() {
   $('pill').classList.add('hidden');
   $('downloadBtn').href = f.url;
   $('downloadBtn').download = f.name;
-  $('downloadBtn').textContent = `Film ${f.fmt} — MP4, ${mb(f.size)}`;
+  $('downloadBtn').textContent = `Video ${f.fmt} · MP4, ${mb(f.size)}`;
   const more = $('moreDownloads'); more.innerHTML = '';
   for (const g of films.slice(1)) {
     const a = document.createElement('a'); a.className = 'btn ghost'; a.href = g.url; a.download = g.name;
-    a.textContent = `Film ${g.fmt} — MP4, ${mb(g.size)}`;
+    a.textContent = `Video ${g.fmt} · MP4, ${mb(g.size)}`;
     more.append(a);
   }
   if (f.poster) {
     const a = document.createElement('a'); a.className = 'btn ghost'; a.href = URL.createObjectURL(f.poster); a.download = f.posterName;
-    a.textContent = 'Poster — PNG';
+    a.textContent = 'Last frame · PNG';
     more.append(a);
   }
   const again = $('againAs'); again.innerHTML = '';
@@ -1043,15 +1103,15 @@ function showFilms() {
   const left = ['9:16', '4:5', '1:1'].filter(x => !made.has(x));
   again.hidden = !left.length;
   if (left.length) {
-    again.innerHTML = '<span>Same film as</span>';
+    again.innerHTML = '<span>Also as</span>';
     for (const fm of left) {
       const b = document.createElement('button'); b.className = 'chip'; b.textContent = fm;
-      b.addEventListener('click', () => { state.format = fm; state.multi = false; setFormatSeg?.(fm); $('multi').setAttribute('aria-checked', 'false'); saveState(); setMode('setup'); makeFilm().catch(e => { if (mode === 'rendering') setMode('setup'); showError(e); }); });
+      b.addEventListener('click', () => { state.format = fm; state.multi = false; setFormatSeg?.(fm); saveState(); setMode('setup'); makeFilm().catch(e => { if (mode === 'rendering') setMode('setup'); showError(e); }); });
       again.append(b);
     }
   }
   const secs = films.reduce((t, g) => t + g.secs, 0);
-  $('doneMeta').textContent = `${(f.frames / f.fps).toFixed(1)} s · ${f.fps} fps · ${films.map(g => `${g.W}×${g.H}`).join(', ')} · made in ${fmtDur(secs)}`;
+  $('doneMeta').textContent = `${(f.frames / f.fps).toFixed(1)} s · ${f.fps} fps · ${films.map(g => `${g.W}×${g.H}`).join(', ')} · rendered in ${fmtDur(secs)}`;
   setMode('done');
 }
 
@@ -1063,6 +1123,7 @@ async function playPreview() {
   const p = preview = { stop: false };
   $('playBtn').querySelector('span').textContent = 'Stop';
   $('playBtn').classList.add('on');
+  $('draftTag').hidden = false;
   orbit.token++; clearTimeout(orbit.timer);
   while (orbit.running || orbit.refining || posterBusy) await sleep(10);
   posterBusy = true;
@@ -1071,25 +1132,30 @@ async function playPreview() {
   try {
     const brief = buildBrief(QUALITY.draft);
     if (orbit.view) brief.poster_view = { ...orbit.view };
-    r = await createQM({ canvas, brief: { ...brief, field_scale: 2.5 }, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL() });
-    setPill('Motion · rough frames, the film is sharper', true);
-    const t0 = performance.now(), q = { spp: 1, res: 1 };
+    busy(true, 'Preparing motion');
+    r = await createQM({ canvas, brief: { ...brief, field_scale: 2.5 }, plates, materials, root: ROOT, logoURL: state.logo.url, fontURL: fontURL(),
+                         onStage: k => stageProgress(k, 'Preparing motion') });
+    busy(false);
+    $('pill').classList.add('hidden');
+    const t0 = performance.now(), q = { spp: 4, res: 0.5 };
     while (!p.stop) {
       const t = (performance.now() - t0) / 1000;
       if (t > r.duration) break;
       const f0 = performance.now();
       await r.draw(t, 1, q.spp, null, null, q.res); syncGL(r.gl); present(canvas);
       adapt(q, performance.now() - f0);
-      q.spp = 1;   // the preview stays at one sample; only the resolution adapts
+      q.spp = Math.min(q.spp, 4); q.res = Math.min(q.res, 0.5);
       await nextFrame();
     }
   } catch (e) { console.error(e); }
   finally {
+    busy(false);
     if (r) { try { r.dispose(); } catch {} }
     canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
     posterBusy = false; preview = null;
-    $('playBtn').querySelector('span').textContent = 'Motion';
+    $('playBtn').querySelector('span').textContent = 'Play motion';
     $('playBtn').classList.remove('on');
+    $('draftTag').hidden = true;
     if (current) { present(current.canvas); posterPill(); }
   }
 }
@@ -1112,7 +1178,7 @@ function setMode(m) {
 function showError(err) {
   console.error(err);
   revealPage();
-  $('frame').classList.remove('busy');
+  busy(false);
   setPill('Something went wrong', false);
   setNote(String(err?.message || err), true);
 }
@@ -1146,6 +1212,7 @@ function buildLooks() {
       if (state.look === l.id) return;
       state.look = l.id;
       box.querySelectorAll('.look').forEach(x => x.setAttribute('aria-checked', String(x.dataset.v === l.id)));
+      loading('Loading material');
       syncPeek();
       updateEstimates();
       schedulePoster();
@@ -1172,13 +1239,10 @@ function wire() {
   bindCount($('word'), $('wordCount'), 12, 'word');
   bindCount($('sub'), $('subCount'), 18, 'sub');
 
-  setFormatSeg = segment($('formatSeg'), state.format, v => { state.format = v; $('frame').dataset.format = v; schedulePoster(); });
-  setQualitySeg = segment($('qualitySeg'), state.quality, v => { state.quality = v; saveState(); });
+  setFormatSeg = segment($('formatSeg'), state.format, v => { state.format = v; $('frame').dataset.format = v; loading('Changing to ' + v); schedulePoster(); });
+  setQualitySeg = segment($('qualitySeg'), state.quality, v => { state.quality = v; updateEstimates(); saveState(); });
   $('word').value = state.word; $('sub').value = state.sub;
   $('wordCount').textContent = String(12 - state.word.length); $('subCount').textContent = String(18 - state.sub.length);
-  const multi = $('multi');
-  multi.setAttribute('aria-checked', String(!!state.multi));
-  multi.addEventListener('click', () => { state.multi = multi.getAttribute('aria-checked') !== 'true'; multi.setAttribute('aria-checked', String(state.multi)); updateEstimates(); saveState(); });
   $('playBtn').addEventListener('click', () => playPreview());
   $('posterBtn').addEventListener('click', () => savePoster());
   $('forget').addEventListener('click', e => { e.preventDefault(); try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(LOGO_KEY); } catch {} location.reload(); });
@@ -1189,14 +1253,25 @@ function wire() {
 
   $('renderBtn').addEventListener('click', () => makeFilm().catch(e => { if (mode === 'rendering') setMode('setup'); showError(e); }));
   $('stopBtn').addEventListener('click', () => { stopFlag = true; $('progLeft').innerHTML = '<b>Stopping</b>'; });
-  $('againBtn').addEventListener('click', () => { setMode('setup'); $('frame').dataset.format = state.format; $('frame').classList.add('busy'); schedulePoster(); });
-  document.addEventListener('visibilitychange', () => { if (mode === 'rendering' && document.hidden) $('bgNote').hidden = false; });
+  $('againBtn').addEventListener('click', () => { setMode('setup'); $('frame').dataset.format = state.format; loading('Loading'); schedulePoster(); });
+  document.addEventListener('visibilitychange', () => {
+    if (mode === 'rendering' && document.hidden) $('bgNote').hidden = false;
+    if (document.hidden && preview) preview.stop = true;
+  });
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting && preview) preview.stop = true; }).observe($('frame'));
   window.addEventListener('keydown', e => { if (e.key === 'Escape') resetView(); });
   window.addEventListener('beforeunload', e => { if (mode === 'rendering') { e.preventDefault(); e.returnValue = ''; } });
 }
 
 // ---------- start ----------
 async function start() {
+  pageLd = barLoader($('loader'));
+  pageLd.el.style.setProperty('--bl-veil', 'transparent');
+  pageLd.el.style.top = 'auto'; pageLd.el.style.bottom = '12vh';
+  pageLd.show('Loading');
+  busy(true, 'Loading');
+  // inside the Lab page the page already carries the name, so the tool drops its own header
+  if (window.self !== window.top) document.body.classList.add('embedded');
   loadState();
   buildScenes();
   buildLooks();
@@ -1213,19 +1288,11 @@ async function start() {
   if (!gpu || !gpu.floatOK || !canEncode) {
     document.body.classList.add('no-support');
     revealPage();
-    setPill(gpu ? 'This browser can’t make the film' : 'This browser can’t show 3D', false);
-    $('frame').classList.remove('busy');
+    setPill(gpu ? 'This browser can’t render video' : 'This browser can’t show 3D', false);
+    busy(false);
     if (!gpu || !gpu.floatOK) return;
   }
-  if (gpu) {
-    $('gpu').innerHTML = `Rendering on <b>${gpu.name.replace(/[<>&]/g, '')}</b>`;
-    window.__quietMarkGPU = gpu;
-    if (gpu.integrated && /windows/i.test(navigator.userAgent)) {
-      const tip = $('gpuTip');
-      tip.hidden = false;
-      tip.textContent = 'Tip: if this computer also has a faster graphics card, set your browser to “High performance” in Windows Settings → System → Display → Graphics, then reopen this page.';
-    }
-  }
+  if (gpu) window.__quietMarkGPU = gpu;
   [plates, materials, FONTS] = await Promise.all([
     fetch('plates.json').then(r => r.json()),
     fetch(ROOT + 'template/materials.json').then(r => r.json()),
